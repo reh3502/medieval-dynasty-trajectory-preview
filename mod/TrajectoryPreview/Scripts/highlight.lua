@@ -23,9 +23,8 @@ function H.eligible(actor)
     local health_ok,health=pcall(function() return actor:GetHealth() end)
     return health_ok and type(health)=='number' and health==health and health>0 and health<math.huge
 end
-function H.capture(weak)
+function H.capture(actor)
     local ok,bounds=pcall(function()
-        local actor=weak:Get()
         if not H.eligible(actor) then return end
         for key in pairs(center_out) do center_out[key]=nil end
         for key in pairs(extent_out) do extent_out[key]=nil end
@@ -37,7 +36,23 @@ function H.capture(weak)
     end)
     return ok and bounds or nil
 end
-function H.draw(bounds,camera,project,line,options)
+local function segment(a,b,camera,project,line,options)
+    local da=V.dot(V.sub(a,camera.origin),camera.forward)
+    local db=V.dot(V.sub(b,camera.origin),camera.forward)
+    if da<camera.near and db<camera.near then return end
+    if da<camera.near then a=V.lerp(a,b,(camera.near-da)/(db-da))
+    elseif db<camera.near then b=V.lerp(a,b,(camera.near-da)/(db-da)) end
+    local pa,pb=project(a),project(b)
+    if not pa or not pb then return end
+    local ca,cb=M.clip(pa,pb,camera.width,camera.height)
+    if ca then line(ca,cb,options.opacity*0.8,options.thickness*2.8,"ribbon") end
+end
+-- Draws the outline loop when there is one, otherwise the bounding box.
+function H.draw(bounds,camera,project,line,options,outline)
+    if outline then
+        for i=2,#outline do segment(outline[i-1],outline[i],camera,project,line,options) end
+        return
+    end
     if not bounds then return end
     local corners={}
     for i=0,7 do
@@ -47,20 +62,7 @@ function H.draw(bounds,camera,project,line,options)
     end
     for i=0,7 do
         for _,bit in ipairs({1,2,4}) do
-            if (i&bit)==0 then
-                local a,b=corners[i],corners[i|bit]
-                local da=V.dot(V.sub(a,camera.origin),camera.forward)
-                local db=V.dot(V.sub(b,camera.origin),camera.forward)
-                if da>=camera.near or db>=camera.near then
-                    if da<camera.near then a=V.lerp(a,b,(camera.near-da)/(db-da))
-                    elseif db<camera.near then b=V.lerp(a,b,(camera.near-da)/(db-da)) end
-                    local pa,pb=project(a),project(b)
-                    if pa and pb then
-                        local ca,cb=M.clip(pa,pb,camera.width,camera.height)
-                        if ca then line(ca,cb,options.opacity*0.8,options.thickness*2.8,"ribbon") end
-                    end
-                end
-            end
+            if (i&bit)==0 then segment(corners[i],corners[i|bit],camera,project,line,options) end
         end
     end
 end

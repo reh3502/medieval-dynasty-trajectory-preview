@@ -6,12 +6,23 @@ local function perpendicular(direction)
     return assert(V.unit(cross(direction,math.abs(direction.Z)<0.9 and V.new(0,0,1) or V.new(0,1,0))))
 end
 local function mesh() return {vertices={},triangles={},uv={},normals={},colors={}} end
-local function strip(out,points,eye,widths,two_sided,uvs,envelopes)
+-- Narrowest a strip may look from the eye, in radians per unit of thickness.
+-- Without it a ribbon a centimetre wide is thinner than a pixel past 15 m.
+-- The texture fades towards its edges, so the part that reads as the line is
+-- about half of this: two to three pixels at 1080p with the default thickness.
+G.minimum_angle=0.002
+-- The plain engine material has no shader of its own: U picks a column of the
+-- texture, which fades in from 0 to 0.75 and is solid after that.
+local function plain_u(distance) return math.max(0,math.min(0.9,(distance-450)/200*0.9)) end
+local function strip(out,points,eye,widths,two_sided,uvs,envelopes,plain,closed)
     if #points<2 then return end
     local base=#out.vertices
     local previous
     for i,p in ipairs(points) do
-        local tangent=V.unit(V.sub(points[math.min(#points,i+1)],points[math.max(1,i-1)])) or V.new(0,0,1)
+        local after,before=points[math.min(#points,i+1)],points[math.max(1,i-1)]
+        -- A closed loop repeats its first point last; join the two ends smoothly.
+        if closed and i==1 then before=points[#points-1] elseif closed and i==#points then after=points[2] end
+        local tangent=V.unit(V.sub(after,before)) or V.new(0,0,1)
         local side=V.unit(cross(tangent,V.sub(eye,p))) or previous or perpendicular(tangent)
         if previous and V.dot(previous,side)<0 then side=V.scale(side,-1) end
         previous=side
@@ -20,8 +31,9 @@ local function strip(out,points,eye,widths,two_sided,uvs,envelopes)
         out.vertices[#out.vertices+1]=V.add(p,half)
         local normal=V.unit(cross(side,tangent)) or V.new(0,0,1)
         out.normals[#out.normals+1]=normal;out.normals[#out.normals+1]=normal
-        out.uv[#out.uv+1]={X=uvs and uvs[i] or 0.95,Y=0}
-        out.uv[#out.uv+1]={X=uvs and uvs[i] or 0.95,Y=1}
+        local u=uvs and (plain and plain_u(uvs[i]) or uvs[i]) or 0.95
+        out.uv[#out.uv+1]={X=u,Y=0}
+        out.uv[#out.uv+1]={X=u,Y=1}
         local color={R=envelopes and envelopes[i] or 1,G=envelopes and 0 or 1,B=envelopes and 0 or 1,A=1}
         out.colors[#out.colors+1]=color;out.colors[#out.colors+1]=color
         if i>1 then
@@ -33,7 +45,7 @@ local function strip(out,points,eye,widths,two_sided,uvs,envelopes)
         end
     end
 end
-function G.build(result,eye,options,two_sided)
+function G.build(result,eye,options,two_sided,plain)
     local arc,box=mesh(),mesh()
     local points,widths,uvs,envelopes={},{},{},{}
     assert(#result.points<=513,'trajectory geometry budget exceeded')
@@ -63,7 +75,10 @@ function G.build(result,eye,options,two_sided)
         local progress=(uvs[i]-450)/math.max(1,distance-450)
         local fade=result.status=='hit' and 1 or math.max(0,math.min(1,(distance-uvs[i])/300))
         envelopes[i]=fade
-        widths[i]=widths[i]*(1-0.25*progress)*fade
+        local floor=V.length(V.sub(points[i],eye))*G.minimum_angle*options.thickness
+        widths[i]=math.max(widths[i]*(1-0.25*progress),floor)*fade
+        -- The plain material may ignore the texture's fade-in: start from a point.
+        if plain then widths[i]=widths[i]*math.max(0,math.min(1,(uvs[i]-450)/200)) end
     end
     -- Merge adjacent display segments only. Prediction and collision samples
     -- remain untouched, and every removed point is within 0.25 cm of its chord.
@@ -89,13 +104,15 @@ function G.build(result,eye,options,two_sided)
         end
         i=i+(skip and 2 or 1)
     end
-    strip(arc,compact,eye,compact_widths,two_sided,compact_uvs,compact_envelopes)
+    strip(arc,compact,eye,compact_widths,two_sided,compact_uvs,compact_envelopes,plain)
     local hit=result.status=='hit' and result.hit
     if hit and V.finite(hit.position) and V.finite(hit.normal) then
         local n=V.unit(hit.normal)
         if n then
             local u=perpendicular(n);local v=cross(n,u)
-            local radius=math.max(2,math.min(5,options.marker_radius*0.6))
+            local away=V.length(V.sub(hit.position,eye))*G.minimum_angle*options.thickness
+            local radius=math.max(2,math.min(5,options.marker_radius*0.6),away*1.2)
+            local band=math.max(1.2,away*0.5)
             local center=V.add(hit.position,V.scale(n,1.5))
             local base=#arc.vertices
             local segments=32
@@ -103,9 +120,9 @@ function G.build(result,eye,options,two_sided)
                 local angle=i*2*math.pi/segments
                 local radial=V.add(V.scale(u,math.cos(angle)),V.scale(v,math.sin(angle)))
                 for side=0,1 do
-                    arc.vertices[#arc.vertices+1]=V.add(center,V.scale(radial,radius+(side-0.5)*1.2))
+                    arc.vertices[#arc.vertices+1]=V.add(center,V.scale(radial,radius+(side-0.5)*band))
                     arc.normals[#arc.normals+1]=n
-                    arc.uv[#arc.uv+1]={X=i/segments,Y=side}
+                    arc.uv[#arc.uv+1]={X=plain and 0.9 or i/segments,Y=side}
                     arc.colors[#arc.colors+1]={R=1,G=1,B=0,A=1}
                 end
                 if i>0 then
@@ -118,7 +135,15 @@ function G.build(result,eye,options,two_sided)
             end
         end
     end
-    if hit and hit.bounds then
+    local outline=hit and result.outline
+    if outline then
+        local widths={}
+        for i,p in ipairs(outline) do
+            assert(V.finite(p),'invalid outline vertex')
+            widths[i]=math.max(options.thickness*0.35,V.length(V.sub(p,eye))*G.minimum_angle*options.thickness*0.75)
+        end
+        strip(box,outline,eye,widths,two_sided,nil,nil,nil,true)
+    elseif hit and hit.bounds then
         local b=hit.bounds;local corners={}
         assert(V.finite(b.center) and V.finite(b.extent),'invalid entity bounds')
         for i=0,7 do

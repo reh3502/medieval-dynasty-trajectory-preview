@@ -18,6 +18,7 @@ function S.normalize(input)
     result.enabled=defaults.enabled
     if type(input.enabled)=="boolean" then result.enabled=input.enabled end
     result.world_renderer=defaults.world_renderer
+    result.pak_materials=defaults.pak_materials
     result.telemetry=defaults.telemetry
     result.color={R=result.red,G=result.green,B=result.blue}
     result.ribbon_color=defaults.ribbon_color
@@ -39,7 +40,7 @@ end
 function S.serialize(values)
     local config=S.normalize(values)
     local keys={"enabled","opacity","thickness","marker_radius","horizon","max_distance","step","max_steps","red","green","blue"}
-    local lines={"# TrajectoryPreview local preferences. Ctrl+R reloads edits."}
+    local lines={"# TrajectoryPreview local preferences. Restart the game after editing."}
     for _,key in ipairs(keys) do
         local value=config[key]
         local text=type(value)=="number" and string.format("%.17g",value) or tostring(value)

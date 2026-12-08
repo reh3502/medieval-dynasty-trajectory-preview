@@ -1,10 +1,11 @@
--- Local-only settings. Ctrl+R reloads after editing this file.
+-- Local-only settings. Restart the game after editing this file.
 return {
     enabled=true,
-    world_renderer=true, -- False restores the UMG renderer; Ctrl+R reloads.
+    world_renderer=true, -- False always draws the line on screen instead of in the world.
+    pak_materials=true, -- False ignores the two material paks and draws without them.
     color={R=0.15,G=1.0,B=0.65},
     ribbon_color={R=0.82,G=0.84,B=0.86},
-    highlight_color={R=0.78,G=0.86,B=0.82},
+    highlight_color={R=1.0,G=0.52,B=0.08},
     opacity=0.85,
     thickness=2.0,
     marker_radius=7,

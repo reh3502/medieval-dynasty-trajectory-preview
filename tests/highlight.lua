@@ -17,7 +17,7 @@ end,IsAlive=function() return alive end,GetHealth=function() return 100 end,
         extent.X=1;extent.Y=2;if complete then extent.Z=3 end
     end}
 local ok,err=pcall(function()
-    local weak={Get=function() return actor end}
+    local weak=actor
     local bounds=assert(H.capture(weak))
     assert(bounds.extent.Z==3)
     kind='house';assert(H.capture(weak)==nil) -- Even if a building has health.
@@ -45,6 +45,11 @@ local ok,err=pcall(function()
     bounds.center.X=1
     H.draw(bounds,camera,project,line,{opacity=1,thickness=2})
     assert(lines>0 and lines<=12,"Near-plane clipping lost visible box")
+    -- With an outline loop the box is not drawn: one segment per loop edge.
+    lines=0;bounds.center.X=10
+    local loop={{X=10,Y=-5,Z=-5},{X=10,Y=5,Z=-5},{X=10,Y=0,Z=5},{X=10,Y=-5,Z=-5}}
+    H.draw(bounds,camera,project,line,{opacity=1,thickness=2},loop)
+    assert(lines==3,"Outline loop drew "..lines.." segments")
 end)
 StaticFindObject=find
 assert(ok,err)

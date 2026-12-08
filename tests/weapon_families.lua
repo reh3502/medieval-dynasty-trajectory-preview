@@ -98,5 +98,5 @@ end)
 C.aim=saved
 FName=saved_name
 assert(ok,err)
-assert(count==88,'Weapon/ammo coverage changed: '..count)
-print('PASS all 88 bow/crossbow/spear combinations in both views, camera obstruction/zoom, ownership, reload, charge, stamina and launch geometry')
+assert(count==118,'Weapon/ammo coverage changed: '..count)
+print('PASS all 118 bow/crossbow/spear combinations in both views, camera obstruction/zoom, ownership, reload, charge, stamina and launch geometry')

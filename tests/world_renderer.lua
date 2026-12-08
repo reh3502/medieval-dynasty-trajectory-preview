@@ -6,6 +6,8 @@ local parameters={}
 local parameter_calls=0
 local now=10
 local material={bDisableDepthTest=false,TwoSided=false,bEnableResponsiveAA=true}
+local thread_available=true
+local textures,vectors,sources={},{},{}
 local pawn={IsLocallyControlled=function() return true end,GetAddress=function() return 1 end}
 local object={}
 local destroyed=false
@@ -19,8 +21,11 @@ function object:SetHiddenInGame(value) record('hidden',value) end
 function object:GetFName() return {ToString=function() return 'MDTrajectoryWorldRibbon' end} end
 function object:GetOwner() return pawn end
 function object:K2_DestroyComponent(owner) assert(owner==pawn);destroyed=true end
-function object:CreateDynamicMaterialInstance()
-    return {SetTextureParameterValue=function() end,SetVectorParameterValue=function() end,SetScalarParameterValue=function(_,key,value) parameters[key]=value;parameter_calls=parameter_calls+1 end}
+function object:CreateDynamicMaterialInstance(index,source)
+    sources[index]=source
+    return {SetTextureParameterValue=function(_,_,image) textures[index]=image end,
+        SetVectorParameterValue=function(_,key,value) vectors[index..key]=value;parameter_calls=parameter_calls+1 end,
+        SetScalarParameterValue=function(_,key,value) parameters[key]=value;parameter_calls=parameter_calls+1 end}
 end
 function object:CreateMeshSection_LinearColor(index,verts,triangles,normals,uv,u1,u2,u3,colors,tangents,collision)
     assert(collision==false);record('create',index)
@@ -38,11 +43,14 @@ package.loaded.runtime={valid=function(o) return type(o)=='table' end,name=funct
 package.loaded.telemetry={log=function(name,data) events[#events+1]={name,data} end,time=function() return now end}
 package.loaded.ribbon={texture=function() return {} end}
 StaticFindObject=function(path)
-    if path:find('Widget3DPassThrough') or path:find('M_TrajectoryThread') then return material end
+    if path:find('M_TrajectoryThread') then return thread_available and material or nil end
+    if path:find('Widget3DPassThrough_Translucent') then return {plain=true} end
+    if path:find('Widget3DPassThrough') then return material end
+    if path:find('AssetRegistryHelpers') then return {GetAsset=function() return nil end} end
     if path:find('KismetRendering') then return {ImportFileAsTexture2D=function(_,context,path,...)
         assert(select('#',...)==0,'texture import received an extra Lua return value')
-        assert(context==pawn and path:match('/Textures/world%-box.png$'))
-        return {}
+        assert(context==pawn)
+        return {file=assert(path:match('/Textures/(world%-%a+)%.png$'))}
     end} end
     return {}
 end
@@ -65,6 +73,27 @@ assert(W.draw(pawn,result,{X=0,Y=2,Z=0},opts))
 assert(parameters.Reveal==0,'reacquiring aim must restart appearance')
 FindAllOf=function() return {object} end
 W.cleanup();assert(destroyed)
+-- Without the thread pak the line is still drawn in the world, with an engine
+-- material and the mod's own texture, and fades in through the tint alpha.
+thread_available=false;destroyed=false;now=20
+for _,off in ipairs({false,true}) do
+    if off then thread_available=true;opts.pak_materials=false end
+    W.cleanup();sources={};textures={};vectors={};now=now+10
+    assert(W.draw(pawn,result,{X=0,Y=1,Z=0},opts))
+    assert(events[#events][1]=='world_renderer_ready' and events[#events][2].plain==true)
+    assert(sources[0].plain and sources[1].plain,'plain line did not use the translucent engine material')
+    assert(textures[0].file=='world-arc' and textures[1].file=='world-box')
+    assert(vectors['0TintColorAndOpacity'].A==0,'plain line must start invisible')
+    -- The material blends towards BackColor at soft edges: it must not be black.
+    assert(vectors['0BackColor'].R>0.5 and vectors['0BackColor'].A==0 and vectors['1BackColor'].R==1 and vectors['1BackColor'].B<0.2,'back colour would darken the line')
+    now=now+0.12
+    assert(W.draw(pawn,result,{X=0,Y=2,Z=0},opts))
+    assert(math.abs(vectors['0TintColorAndOpacity'].A-.85*0.78)<1e-8,'plain line alpha: '..vectors['0TintColorAndOpacity'].A)
+    before=parameter_calls
+    assert(W.draw(pawn,result,{X=0,Y=2,Z=0},opts))
+    assert(parameter_calls==before,'unchanged plain alpha must not be sent again')
+end
+opts.pak_materials=nil;thread_available=true;W.cleanup()
 -- A depth-disabled material must fail before any new component construction.
 material.bDisableDepthTest=true
 StaticConstructObject=function() error('must not construct') end

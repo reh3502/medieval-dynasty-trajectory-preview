@@ -70,8 +70,33 @@ local ok,err=pcall(function()
     assert(S.capture(pc,{enabled=true})==nil,"Inventory did not suppress preview")
     pawn["Inventory Open"]=false
     path.ToString=function() return "unsupported" end
-    assert(S.capture(pc,{enabled=true})==nil,"Unsupported ammo retained preview")
-    assert(queries==before,"Invalidated state performed aiming queries")
+    local snap,reason=S.capture(pc,{enabled=true})
+    assert(snap==nil,"Unsupported ammo retained preview")
+    assert(reason=="unsupported_ammo:unsupported","Rejected ammo is not named: "..tostring(reason))
+    -- An empty weapon is an ordinary state, not ammunition to report.
+    path.ToString=function() return "None" end
+    assert(select(2,S.capture(pc,{enabled=true}))=="no_ammo")
+    path.ToString=function() return S.copper end
+    -- After a patch renames or removes a value it reads as nil or as an invalid
+    -- object. The reason names the value instead of a Lua error or a silent hide.
+    local gone={IsValid=function() return false end}
+    for _,entry in ipairs({{bow,"Aiming"},{bow,"LeftKeyDown"},{bow,"MaxSpeed"},{bow,"MinSpeed"},{bow,"Speed"},
+        {bow,"Alpha"},{bow,"IsArrow"},{bow,"isReloading"},{bow,"CurrentArrow"},{bow,"Arrow"},
+        {pawn,"ViewMode"},{pawn,"FP_Camera"},{pawn,"SleepMenuOpen"},{pc,"IsGameMenuActive"}}) do
+        local object,key=entry[1],entry[2]
+        local previous=rawget(object,key)
+        for _,value in ipairs({gone,"nil"}) do
+            if value=="nil" then rawset(object,key,nil) else rawset(object,key,value) end
+            -- The mock pawn answers false for anything unset, as a closed menu would.
+            if not (value=="nil" and key=="SleepMenuOpen") then
+                local snap,why=S.capture(pc,{enabled=true})
+                assert(snap==nil and why=="game_value_changed:"..key,key.." was reported as "..tostring(why))
+            end
+        end
+        rawset(object,key,previous)
+    end
+    assert(S.capture(pc,{enabled=true}),"Restored state no longer previews")
+    assert(queries==before+1,"Invalidated state performed aiming queries")
 end)
 R.owned_weapon=owned;C.aim=aim
 assert(ok,err)

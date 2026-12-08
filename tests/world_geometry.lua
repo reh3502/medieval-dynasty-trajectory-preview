@@ -35,8 +35,34 @@ assert(#fade.vertices==6) -- 450 cm, 650 cm and endpoint.
 assert(fade.vertices[1].X==450 and fade.uv[1].X==450)
 assert(fade.uv[3].X==650 and fade.uv[5].X==900)
 for _,v in ipairs(fade.vertices) do assert(v.X>=450) end
-assert(V.length(V.sub(fade.vertices[1],fade.vertices[2]))<=1.11)
-print('PASS world ribbon finite geometry, surface ring, index budget, no-hit taper and entity box')
+-- Near the bow the ribbon is as wide as the on-screen minimum, not wider.
+assert(math.abs(V.length(V.sub(fade.vertices[1],fade.vertices[2]))-V.length(V.sub(V.new(450,0,0),V.new(0,-10,0)))*G.minimum_angle*2)<1e-6)
+-- Far from the eye the ribbon widens so it never gets thinner than a pixel or two.
+local far=G.build({status='hit',points={{position=V.new(0,0,0)},{position=V.new(6000,0,0)}}},V.new(0,-10,0),options,true)[1]
+local last=#far.vertices
+assert(math.abs(V.length(V.sub(far.vertices[last],far.vertices[last-1]))-6000*G.minimum_angle*2)<0.01,'far ribbon is not widened')
+-- Without the thread material U selects a texture column: clear at 450 cm,
+-- solid from 650 cm on, and never past the edge of the texture.
+local plain=G.build({status='hit',points={{position=V.new(0,0,0)},{position=V.new(900,0,0)}},
+    hit={position=V.new(900,0,0),normal=V.new(-1,0,0)}},V.new(0,-10,0),options,true,true)[1]
+assert(plain.uv[1].X==0 and math.abs(plain.uv[3].X-0.9)<1e-9 and math.abs(plain.uv[5].X-0.9)<1e-9)
+for _,uv in ipairs(plain.uv) do assert(uv.X>=0 and uv.X<=0.9) end
+assert(V.length(V.sub(plain.vertices[1],plain.vertices[2]))<1e-9 and V.length(V.sub(plain.vertices[3],plain.vertices[4]))>1,
+    'plain ribbon does not start from a point')
+-- A target outline replaces the bounding box: one closed strip, joined at the seam.
+local loop={V.new(20,-10,-10),V.new(20,10,-10),V.new(20,10,10),V.new(20,-10,10),V.new(20,-10,-10)}
+result.status='hit';result.outline=loop
+local outlined=G.build(result,V.new(-500,0,0),options,true)[2]
+assert(#outlined.vertices==10 and #outlined.triangles==4*6,'outline is not a single strip')
+assert(V.length(V.sub(outlined.vertices[1],outlined.vertices[9]))<1e-9
+    and V.length(V.sub(outlined.vertices[2],outlined.vertices[10]))<1e-9,'outline seam is open')
+for i=1,10,2 do
+    local middle=V.scale(V.add(outlined.vertices[i],outlined.vertices[i+1]),0.5)
+    assert(V.length(V.sub(middle,loop[(i+1)//2]))<1e-9,'outline strip is off its loop')
+end
+result.outline=nil
+assert(#G.build(result,V.new(0,0,0),options,false)[2].vertices==48,'bounding box no longer drawn without an outline')
+print('PASS world ribbon finite geometry, surface ring, index budget, no-hit taper, plain texture mapping, outline and entity box')
 
 -- Long spear ribbons should upload fewer vertices without moving the curve
 -- perceptibly. Test the rendered centerline against every physics sample,

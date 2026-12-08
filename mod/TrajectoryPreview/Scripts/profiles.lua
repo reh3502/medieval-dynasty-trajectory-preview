@@ -46,6 +46,7 @@ Profiles.projectiles={
     ["/Game/Blueprints/Projectiles/BP_Projectile_IronPike.BP_Projectile_IronPike_C"]={family="spear",radius=1.5,mass=13.0,damping=0.05000000074505806,gravity_scale=1},
     ["/Game/Blueprints/Projectiles/BP_Projectile_FishingSpear.BP_Projectile_FishingSpear_C"]={family="spear",radius=4,mass=10.0,damping=0.05000000074505806,gravity_scale=1},
     ["/Game/Blueprints/Projectiles/BP_Projectile_ArrowOfRandomness.BP_Projectile_ArrowOfRandomness_C"]={family="bow",radius=0.5,mass=1.0,damping=0.05000000074505806,gravity_scale=1},
+    ["/Game/Blueprints/Projectiles/BP_Projectile_LegendaryPigeonSpear.BP_Projectile_LegendaryPigeonSpear_C"]={family="spear",radius=1.5,mass=13.0,damping=0.05000000074505806,gravity_scale=1},
 }
 Profiles.weapons={}
 Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Range/BP_HoldableItem_Bow.BP_HoldableItem_Bow_C"]="bow"
@@ -60,4 +61,13 @@ Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Melee/B
 Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_BronzePike.BP_HoldableItem_BronzePike_C"]="spear"
 Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_IronPike.BP_HoldableItem_IronPike_C"]="spear"
 Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_FishingSpear.BP_HoldableItem_FishingSpear_C"]="spear"
+Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Range/BP_HoldableItem_LegendaryEagleBow.BP_HoldableItem_LegendaryEagleBow_C"]="bow"
+Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Range/BP_HoldableItem_LegendaryPerchCrossbow.BP_HoldableItem_LegendaryPerchCrossbow_C"]="crossbow"
+Profiles.weapons["BlueprintGeneratedClass /Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_LegendaryPigeonSpear.BP_HoldableItem_LegendaryPigeonSpear_C"]="spear"
+-- A held item that derives from one of these but is not listed above is a
+-- weapon this version does not know. It is reported once by class name.
+Profiles.weapon_bases={
+    "/Game/Blueprints/HoldableItems/Range/Base/BP_MasterRangeHoldableItem.BP_MasterRangeHoldableItem_C",
+    "/Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_WoodenPike.BP_HoldableItem_WoodenPike_C",
+}
 return Profiles

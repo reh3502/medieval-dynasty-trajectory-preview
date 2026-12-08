@@ -10,6 +10,7 @@ local T=require("telemetry")
 local Performance=require("performance")
 local W=require("world_renderer")
 local O=require("outline_renderer")
+local K=require("outline_copies")
 local Preview={}
 -- Native out tables are retained by this bridge; keep one for all screen
 -- projections and return independent points for clipping/drawing.
@@ -28,15 +29,18 @@ end
 local query_cache
 local near_contact_active=false
 local last_status
+-- Ordinary reasons to draw nothing. Anything else means a game name, weapon or
+-- value this version does not understand, and is printed once without diagnostics.
+local quiet={disabled=true,not_local=true,no_pawn=true,unsupported_weapon=true,no_ammo=true,not_ready=true,no_viewport=true}
+local reported={}
+local function report(kind,text)
+    if reported[text] then return end
+    reported[text]=true
+    print("[TrajectoryPreview] "..kind..": "..text.."\n")
+end
 local function status(value)
     if value~=last_status then T.log("preview_status",{status=value});last_status=value end
-end
--- A capsule is symmetric about local Z; rotate Z onto its flight direction.
-local function capsule_rotation(direction,fallback)
-    local d=assert(V.unit(direction) or fallback,"zero flight direction")
-    if d.Z < -0.999999 then return {X=1,Y=0,Z=0,W=0} end
-    local scale=math.sqrt(2*(1+d.Z))
-    return {X=-d.Y/scale,Y=d.X/scale,Z=0,W=scale/2}
+    if not quiet[value] and not value:find("^world:") and not value:find("^drawing:") then report("preview hidden",value) end
 end
 function Preview.frame(pc,config)
     -- Publish telemetry only after a complete draw for this frame. Lost
@@ -44,7 +48,7 @@ function Preview.frame(pc,config)
     Preview.last=nil
     C.target=nil
     local snap,reason=S.capture(pc,config)
-    if not snap then if reason~="not_ready" then last_visible=nil end;near_contact_active=false;U.hide();W.hide();O.hide();Preview.last=nil;status(reason);return end
+    if not snap then if reason~="not_ready" then last_visible=nil end;near_contact_active=false;U.hide();W.hide();O.hide();K.hide();Preview.last=nil;status(reason);return end
     Performance.stage("capture")
     -- Dim hypothetical paths. Never interpolate speed, positions or collision:
     -- a quick release must use this frame's live draw strength.
@@ -61,24 +65,23 @@ function Preview.frame(pc,config)
     snap.gravity=V.new(0,0,gravity*profile.gravity_scale)
     snap.drag=P.drag_coefficient(profile.radius,profile.damping,profile.mass)
     snap.drag_interval=0.03333299979567528
-    local address=snap.pawn:GetAddress()
-    if not query_cache or not R.valid(query_cache.pawn) or not R.valid(query_cache.library)
-        or query_cache.address~=address or query_cache.radius~=profile.radius or query_cache.length~=snap.half_length then
-        local library,query=C.capsule_query(snap.pawn,profile.radius,snap.half_length)
-        query_cache={pawn=snap.pawn,address=address,radius=profile.radius,length=snap.half_length,library=library,query=query}
+    local address,weapon=snap.pawn:GetAddress(),snap.bow:GetAddress()
+    if not query_cache or not R.valid(query_cache.pawn) or query_cache.address~=address or query_cache.weapon~=weapon
+        or query_cache.radius~=profile.radius or query_cache.length~=snap.half_length then
+        query_cache={pawn=snap.pawn,address=address,weapon=weapon,radius=profile.radius,length=snap.half_length,
+            query=C.query(snap.pawn,snap.bow,profile.radius,snap.half_length)}
     end
-    local library,query=query_cache.library,query_cache.query
-    C.stats={queries=0,raw_hits=0,returned_true=0,blocking=0,touching=0}
+    local query=query_cache.query
+    C.stats={queries=0,returned_true=0,blocking=0}
     local run=B.mismatch and P.run or B.run
-    local launch=snap.family=="spear" and {origin=snap.origin,direction=snap.direction,half_length=snap.half_length} or nil
+    -- The broad sphere holds the whole projectile at every step of a group,
+    -- plus the distance a curved group may stray from its chord.
+    local broad_radius=math.max(profile.radius,snap.half_length)+B.padding+1
     Performance.stage("setup")
     local result=run(snap,config,function(a,b,velocity)
-        return C.sweep(library,query,snap.pawn,a,b,capsule_rotation(velocity,snap.direction),launch)
+        return C.sweep(query,a,b,V.unit(velocity) or snap.direction)
     end,function(a,b)
-        if not query_cache.broad_query then
-            query_cache.broad_library,query_cache.broad_query=C.broad_query(snap.pawn,math.max(profile.radius,snap.half_length),B.padding)
-        end
-        return C.broad(query_cache.broad_library,query_cache.broad_query,snap.pawn,a,b)
+        return C.broad(query,a,b,broad_radius)
     end,true) -- Audit one rotating group, avoiding an occasional full-arc stall.
     Performance.stage("prediction_collision")
     if B.mismatch and not Preview.broad_mismatch_reported then
@@ -91,9 +94,17 @@ function Preview.frame(pc,config)
             half_length=snap.half_length,origin=snap.origin,eye=snap.camera_origin,hit=result.hit})
     end
     near_contact_active=near_contact or false
-    local outlined=O.draw(snap.pawn,result.status=="hit" and C.target or nil)
+    local target=result.status=="hit" and C.target or nil
     C.target=nil
-    if outlined and result.hit then result.hit.bounds=nil end
+    local outlined=config.pak_materials~=false and O.draw(snap.pawn,target)
+    -- Without the outline pak, copies of the target draw the same ring.
+    local bounds=result.hit and result.hit.bounds
+    if outlined then K.hide()
+    else outlined=K.draw(pc,snap.pawn,target,bounds,config) end
+    if result.hit and result.hit.bounds then
+        if outlined then result.hit.bounds=nil
+        else result.outline=require("silhouette").capture(target,result.hit.bounds,snap.camera_origin) end
+    end
     Performance.stage("outline")
     if config.world_renderer and W.draw(snap.pawn,result,snap.camera_origin,config,snap.pull) then
         Performance.stage("render")
@@ -119,7 +130,7 @@ function Preview.frame(pc,config)
         function(a,b,alpha,thickness,style) U.line(a,b,alpha,thickness,config.ribbon_color or config.color,style) end,config)
     if result.status=="hit" and result.hit then
         require("highlight").draw(result.hit.bounds,camera,project,
-            function(a,b,alpha,thickness,style) U.line(a,b,alpha,thickness,config.highlight_color or config.color,style) end,config)
+            function(a,b,alpha,thickness,style) U.line(a,b,alpha,thickness,config.highlight_color or config.color,style) end,config,result.outline)
     end
     U.finish()
     Performance.stage("render")
@@ -132,9 +143,10 @@ function Preview.safe_frame(pc,config)
     local started=Performance.begin(config.telemetry)
     local ok,err=pcall(Preview.frame,pc,config)
     if not ok then
-        U.hide();W.hide();O.hide();C.target=nil
+        U.hide();W.hide();O.hide();K.hide();C.target=nil
         local text=tostring(err)
-        if text~=last_status then T.log("preview_error",{error=text});last_status=text end
+        if text~=last_status then T.log("preview_status",{status="error",error=text});last_status=text end
+        report("preview failed",text)
         Preview.last=nil;last_visible=nil
     end
     Performance.finish(started,Preview.last~=nil,C.stats and C.stats.queries or 0,Preview.last and Preview.last.family)

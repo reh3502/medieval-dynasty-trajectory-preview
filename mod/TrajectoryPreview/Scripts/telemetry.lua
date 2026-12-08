@@ -30,7 +30,7 @@ function T.time(actor)
 end
 
 function T.log(event, values)
-    if T.enabled==false and not event:find("error") and event~="started" then return end
+    if T.enabled==false and not event:find("error") then return end
     print("[TrajectoryPreview] " .. event .. " " .. encode(values or {}) .. "\n")
 end
 function T.snapshot(bow, pawn, pc)
@@ -58,6 +58,7 @@ function T.describe(object, label)
     local class = object:GetClass()
     local depth = 0
     while R.valid(class) and depth < 12 do
+        T.log(label .. ".class", {depth=depth, name=R.name(class)})
         class:ForEachProperty(function(property)
             local key = property:GetFName():ToString()
             local value = R.read(object, key)

@@ -22,6 +22,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert prefix + 'Scripts/main.lua' in names
         assert prefix + 'Textures/trajectory.png' in names
         assert prefix + 'Textures/world-box.png' in names
+        assert prefix + 'Textures/world-arc.png' in names
+        assert prefix + 'Scripts/silhouette.lua' in names
+        assert prefix + 'Scripts/outline_copies.lua' in names
         assert b'telemetry=false' in bundle.read(prefix + 'Scripts/config.lua')
         assert 'Medieval_Dynasty/Content/Paks/MDTrajectoryThread_P.pak' in names
         assert 'Medieval_Dynasty/Content/Paks/MDTrajectoryOutline_P.pak' in names
@@ -80,3 +83,22 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         module.ROOT = saved_root
 print('PASS bundled install, pinned runtime, licenses, reproducibility and mod-only upgrades')
+
+# Every released version has changelog notes; the release job publishes them.
+spec = importlib.util.spec_from_file_location('release_notes', Path(__file__).with_name('release-notes.py'))
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+version = (Path(__file__).resolve().parent.parent / 'VERSION').read_text().strip()
+text = release.notes(version)
+assert text.startswith('Tested on ') and text.endswith(release.INSTALL + '\n')
+with tempfile.TemporaryDirectory() as directory:
+    sample = Path(directory) / 'CHANGELOG.md'
+    sample.write_text('# Changelog\n\n## 1.2.10 - x\n\nten\n\n## 1.2.1 - y\n\none\n\n## 1.2.0\n')
+    assert release.notes('1.2.1', sample).startswith('one\n') and release.notes('1.2.10', sample).startswith('ten\n')
+    for missing in ('1.2', '1.2.0', '9.9.9'):
+        try:
+            release.notes(missing, sample)
+        except SystemExit:
+            continue
+        raise AssertionError('notes for a version without a section: ' + missing)
+print('PASS changelog section for ' + version + ' and release notes')

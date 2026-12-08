@@ -50,11 +50,31 @@ function R.local_player()
         end
     end
 end
+-- Class name -> false for ordinary items, true for an unlisted weapon.
+local unknown={}
+local function unlisted_weapon(weapon,name)
+    if unknown[name]==nil then
+        unknown[name]=false
+        for _,path in ipairs(require("profiles").weapon_bases) do
+            local base=R.static(path)
+            local ok,derived=pcall(function() return R.valid(base) and weapon:IsA(base) end)
+            if ok and derived==true then unknown[name]=true;break end
+        end
+    end
+    return unknown[name]
+end
+-- Returns the weapon and its family, or nil plus the class name when the held
+-- item is a ranged weapon this version has no entry for.
 function R.owned_weapon(pawn)
     local weapon=R.read(pawn,"HeldItem")
     if not R.valid(weapon) then return end
-    local family=require("profiles").weapons[R.name(weapon:GetClass())]
-    if family and R.valid(weapon.PlayerCharacterReference)
+    local name=R.name(weapon:GetClass())
+    local family=require("profiles").weapons[name]
+    if not family then
+        if unlisted_weapon(weapon,name) then return nil,nil,name end
+        return
+    end
+    if R.valid(weapon.PlayerCharacterReference)
         and weapon.PlayerCharacterReference:GetAddress()==pawn:GetAddress() then return weapon,family end
 end
 return R

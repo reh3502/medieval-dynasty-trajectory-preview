@@ -1,3 +1,16 @@
+local version="0.6.14"
+-- Older UE4SS releases lack some of these and would otherwise fail without a
+-- readable reason. Check before loading anything that uses them.
+local missing={}
+for _,name in ipairs({"RegisterKeyBind","LoopInGameThreadAfterFrames","LoopInGameThreadWithDelay",
+    "ExecuteInGameThread","StaticFindObject","StaticConstructObject","FindAllOf","FName"}) do
+    if _ENV[name]==nil then missing[#missing+1]=name end
+end
+if #missing>0 then
+    print("[TrajectoryPreview] "..version.." cannot start: this UE4SS build has no "..table.concat(missing,", ")
+        ..". Install the Bundled download, which includes a UE4SS build that works.\n")
+    return
+end
 local R = require("runtime")
 local T = require("telemetry")
 local Preview = require("preview")
@@ -25,6 +38,14 @@ local hooked = {}
 local described = {}
 local last_state = ""
 local pc, pawn, bow
+-- The vanilla crosshair is replaced only while a trajectory is on screen. It
+-- stays for every other item, and comes back if the preview cannot draw.
+local crosshair_hidden=false
+local function update_crosshair()
+    crosshair_hidden=config.enabled==true and Preview.last~=nil
+    local ok,err=pcall(require("crosshair").update,pc,crosshair_hidden)
+    if not ok then T.log("crosshair_error",{error=tostring(err)}) end
+end
 local function observe(path, callback)
     if hooked[path] ~= nil then return end
     local fn = StaticFindObject(path)
@@ -39,11 +60,10 @@ local function observe(path, callback)
 end
 local function tick()
     pc, pawn = R.local_player()
-    local crosshair_ok,crosshair_error=pcall(require("crosshair").update,pc,config.enabled)
-    if not crosshair_ok then T.log("crosshair_error",{error=tostring(crosshair_error)}) end
+    update_crosshair()
     if pc and not probe_attempted and UMG.root(pc) then
         probe_attempted=true
-        local ok,err=pcall(function() UMG.cleanup(pc);require("world_renderer").cleanup() end)
+        local ok,err=pcall(function() UMG.cleanup(pc);require("world_renderer").cleanup();require("outline_copies").cleanup() end)
         if not ok then T.log("umg_probe_error", {error=tostring(err)}) end
     end
     -- Preview/controller refresh and HUD recovery are needed without telemetry.
@@ -168,6 +188,8 @@ if config.telemetry then
 end
 LoopInGameThreadAfterFrames(1,function()
     Preview.safe_frame(pc,config)
+    -- The slower tick keeps the widget current; this follows the arc at once.
+    if (config.enabled==true and Preview.last~=nil)~=crosshair_hidden then update_crosshair() end
 end)
 local loop = LoopInGameThreadWithDelay(250, function()
     local ok, err = pcall(tick)
@@ -176,4 +198,6 @@ local loop = LoopInGameThreadWithDelay(250, function()
         last_state=tostring(err)
     end
 end)
-T.log("started", {version="0.6.13", phase="runtime_adapter", key="F8 diagnostic snapshot", engine_tick=EngineTickAvailable})
+T.log("started", {version=version, telemetry=config.telemetry, engine_tick=EngineTickAvailable})
+print("[TrajectoryPreview] "..version.." loaded. Preview is "..(config.enabled and "on" or "off")
+    ..". Ctrl+Shift+F6 turns it on or off.\n")

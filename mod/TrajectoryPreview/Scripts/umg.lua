@@ -82,7 +82,7 @@ function U.line(a,b,opacity,thickness,color,style)
     local length=math.sqrt(dx*dx+dy*dy)
     if length<0.01 then return end
     U.used=U.used+1
-    assert(U.used<=540,"drawing budget exceeded") -- Arc + ring + 12 entity-box edges.
+    assert(U.used<=660,"drawing budget exceeded") -- Arc + ring + target outline.
     local entry=pool[U.used]
     if not entry then
         local border=StaticConstructObject(StaticFindObject("/Script/UMG.Border"),overlay,0,0x40)

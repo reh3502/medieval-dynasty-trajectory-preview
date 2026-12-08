@@ -14,6 +14,7 @@ local modules={
 local env=setmetatable({require=function(name) return assert(modules[name],name) end,
     Key={F6=6,F7=7,F8=8},ModifierKey={CONTROL=1,SHIFT=2},
     RegisterKeyBind=noop,NotifyOnNewObject=noop,LoopInGameThreadAfterFrames=noop,
+    ExecuteInGameThread=noop,StaticConstructObject=noop,FindAllOf=noop,FName=noop,print=noop,
     LoopInGameThreadWithDelay=function(delay,callback) callbacks[delay]=callback end,
     StaticFindObject=function(path)
         lookups[path]=(lookups[path] or 0)+1

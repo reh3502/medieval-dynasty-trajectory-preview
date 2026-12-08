@@ -5,9 +5,24 @@ local C={}
 -- Reuse separate buffers and clear before every call, so a no-hit query cannot
 -- see old hits and the bridge cannot retain an ever-growing set of results.
 local aim_out,sweep_out,broad_out={},{},{}
+local black={R=0,G=0,B=0,A=0}
+-- Trace type the game's projectiles collide on.
+C.channel=3
 local function reset(out)
     for key in pairs(out) do out[key]=nil end
     return out
+end
+local function system()
+    local library=R.static("/Script/Engine.Default__KismetSystemLibrary")
+    assert(R.valid(library),"KismetSystemLibrary unavailable")
+    return library
+end
+-- Hit actors arrive as weak references on some bridges and as objects on others.
+local function resolve(reference)
+    if reference==nil then return nil end
+    local ok,object=pcall(function() return reference:Get() end)
+    if ok then return object end
+    return reference
 end
 -- Pure ordering/filtering seam shared by the engine adapter and its tests.
 function C.first(hits, accept)
@@ -20,91 +35,61 @@ function C.first(hits, accept)
     return best
 end
 function C.aim(pawn,start_point,end_point)
-    local system=R.static("/Script/Engine.Default__KismetSystemLibrary")
-    assert(R.valid(system),"KismetSystemLibrary unavailable")
     local out=reset(aim_out)
-    local hit=system:LineTraceSingle(pawn,start_point,end_point,0,false,{pawn},0,out,true,
-        {R=0,G=0,B=0,A=0},{R=0,G=0,B=0,A=0},0)
+    local hit=system():LineTraceSingle(pawn,start_point,end_point,0,false,{pawn},0,out,true,black,black,0)
     return hit and R.vec(out.ImpactPoint) or end_point
 end
--- Rotated capsule queries use the same native query library as the game.
--- Argument marshalling and actor filtering must pass runtime verification before
--- connecting this adapter to the visible preview.
-function C.capsule_query(pawn,radius,half_length)
-    local library=R.static("/Script/NeatCollision.Default__NeatCollisionFunctionLibrary")
-    assert(R.valid(library),"NeatCollision unavailable")
-    local native=require("neat_structs")
-    native.register()
-    local shape=library:MakeCapsuleCollisionShape(radius,half_length)
-    local query=library:MakeCollisionQueryDataFromTraceType(3,true,true,false,{pawn},{},shape)
-    native.validate(query)
-    return library,query
+-- Only engine traces are used, so nothing here depends on the game build.
+-- reach is the distance from the projectile centre to the centre of its tip.
+function C.query(pawn,weapon,radius,half_length)
+    assert(type(radius)=="number" and radius>0 and type(half_length)=="number" and half_length>0,"invalid projectile shape")
+    local ignore={pawn}
+    if R.valid(weapon) then ignore[2]=weapon end
+    return {system=system(),pawn=pawn,ignore=ignore,radius=radius,reach=math.max(0,half_length-radius)}
 end
--- Ignore only an initial rear overlap while a spear leaves its launch space.
--- Contacts ahead and later contacts keep the ordinary first-hit behavior.
-function C.rear_launch_overlap(hit,a,b,launch)
-    if not launch or not hit.initial_overlap or hit.fraction~=0 then return false end
-    local movement=V.sub(b,a)
-    if V.dot(movement,launch.direction)<=0 then return false end
-    if V.dot(V.sub(a,launch.origin),launch.direction)>launch.half_length*2 then return false end
-    return V.dot(V.sub(hit.position,launch.origin),launch.direction)<0
-end
-function C.sweep(library,query,pawn,a,b,rotation,launch)
+-- The projectile capsule points along its flight direction. Moving it from a
+-- to b covers the same space as a sphere of its radius moving from the centre
+-- at a to where the tip ends. The half behind the centre is never queried, so
+-- a wall behind a long spear cannot block its own launch.
+function C.sweep(query,a,b,direction)
+    local forward=V.unit(direction) or V.unit(V.sub(b,a))
+    if not forward then return end
+    local finish=V.add(b,V.scale(forward,query.reach))
+    local total=V.length(V.sub(finish,a))
+    if total<=0 then return end
     local out=reset(sweep_out)
-    local returned=library:SweepMulti(pawn,query,a,b,rotation,out,-1)
+    local returned=query.system:SphereTraceSingle(query.pawn,a,finish,query.radius,C.channel,true,query.ignore,0,out,true,black,black,0)
     if C.stats then
         C.stats.queries=C.stats.queries+1
-        C.stats.raw_hits=C.stats.raw_hits+#out
         if returned then C.stats.returned_true=C.stats.returned_true+1 end
     end
-    if #out==0 then return end
-    local hits={}
-    for _,wrapped in ipairs(out) do
-        -- UE4SS converts array out-parameters to tables of parameter wrappers.
-        local hit=wrapped:get()
-        if C.stats then
-            if hit.bBlockingHit==true then C.stats.blocking=C.stats.blocking+1 else C.stats.touching=C.stats.touching+1 end
-            if not C.stats.first then C.stats.first={time=hit.Time,blocking=hit.bBlockingHit,position=R.vec(hit.ImpactPoint)} end
-        end
-        if hit.bBlockingHit then
-            hits[#hits+1]={weak_actor=R.read(hit,"Actor"),weak_component=R.read(hit,"Component"),initial_overlap=hit.bStartPenetrating==true,fraction=hit.Time,position=R.vec(hit.ImpactPoint),normal=R.vec(hit.ImpactNormal),blocking=true}
-        end
+    if not returned then return end
+    local time,position=out.Time,R.vec(out.ImpactPoint)
+    assert(type(time)=="number" and time>=0 and time<=1 and V.finite(position),"trace result unreadable")
+    -- Contacts within reach of the start touch the projectile where it already is.
+    local span=total-query.reach
+    local fraction=span>0 and math.max(0,math.min(1,(time*total-query.reach)/span)) or 0
+    local actor=resolve(out.Actor)
+    local first={fraction=fraction,position=position,normal=R.vec(out.ImpactNormal),blocking=true,
+        initial_overlap=out.bStartPenetrating==true,actor=R.name(actor),component=R.name(resolve(out.Component))}
+    if C.stats then
+        C.stats.blocking=C.stats.blocking+1
+        if not C.stats.first then C.stats.first={time=time,fraction=fraction,initial_overlap=first.initial_overlap,position=position} end
     end
-    local first=C.first(hits,function(hit)
-        local rear=C.rear_launch_overlap(hit,a,b,launch)
-        if rear and C.stats then C.stats.rear_overlaps=(C.stats.rear_overlaps or 0)+1 end
-        return hit.blocking==true and not rear
-    end)
-    if first then
-        first.actor=R.weak_name(first.weak_actor)
-        first.component=R.weak_name(first.weak_component)
-        first.weak_component=nil
-        first.bounds=require("highlight").capture(first.weak_actor)
-        -- Used only during this prediction frame, never included in telemetry.
-        if first.bounds then C.target=first.weak_actor:Get() end
-        first.weak_actor=nil -- Keep only numeric bounds in prediction/telemetry.
-    end
+    first.bounds=require("highlight").capture(actor)
+    -- Used only during this prediction frame, never included in telemetry.
+    if first.bounds then C.target=actor end
     return first
 end
-function C.broad_query(pawn,half_length,padding)
-    -- A capsule with equal radius and half-height is a sphere. Its radius
-    -- encloses the arrow capsule plus the permitted centreline deviation.
-    local radius=half_length+padding+1
-    local library,query=C.capsule_query(pawn,radius,radius)
-    -- Verified build layout: FCollisionQueryParams begins at +8 and its
-    -- bFindInitialOverlaps bool is at +17. A broad check must include starts
-    -- already touching geometry; otherwise it cannot conservatively reject.
-    query.MDTrajectoryByte025=1
-    return library,query
-end
-function C.broad(library,query,pawn,a,b)
+-- A larger sphere along a whole group of steps. No blocking contact means no
+-- step inside it can hit, because both queries use the same channel and filter.
+function C.broad(query,a,b,radius)
     local out=reset(broad_out)
-    local hit=library:SweepMulti(pawn,query,a,b,{X=0,Y=0,Z=0,W=1},out,-1)
+    local hit=query.system:SphereTraceSingle(query.pawn,a,b,radius,C.channel,true,query.ignore,0,out,true,black,black,0)
     if C.stats then
         C.stats.queries=C.stats.queries+1
         C.stats.broad_queries=(C.stats.broad_queries or 0)+1
     end
-    -- Any returned contact is a candidate, including overlaps/touches.
-    return hit or #out>0
+    return hit==true
 end
 return C
