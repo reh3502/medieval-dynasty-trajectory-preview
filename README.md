@@ -1,80 +1,78 @@
 # Medieval Dynasty Trajectory Preview
 
-Shows a live projectile path and highlights the first target hit. Supports bows,
-crossbows and spears, including a full-power guide before drawing. First-person,
-third-person and co-op have been tested in play.
+Shows where your arrow, bolt or spear will fly, and outlines the first thing it
+will hit.
 
-## Requirements
-
-- Medieval Dynasty. Tested on **2.7.0.5** (Steam build 26431490).
-- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases), tested with
-  **v3.0.1-1127-g2bfa839f**, included in the Bundled download. Older UE4SS
-  releases lack functions the mod needs; the log says so if that happens.
-
-The mod no longer checks the game executable, so a game update does not turn it
-off by itself. If an update renames something the mod reads, the log names it.
+Tested on Medieval Dynasty **2.7.0.5** (Steam).
 
 ## Install
 
-1. Download `TrajectoryPreview-0.6.14-Bundled.zip` for a new installation.
-   If UE4SS is already installed, use the smaller ZIP without `-Bundled` instead.
-2. Open Steam → Medieval Dynasty → Manage → Browse local files. Extract the ZIP
-   here, merging `Medieval_Dynasty`. The Bundled ZIP includes UE4SS; do not
-   overwrite an existing UE4SS installation with it.
-3. Start the game and equip a supported weapon with ammunition.
+1. Download a ZIP from the
+   [Releases page](https://github.com/reh3502/medieval-dynasty-trajectory-preview/releases)
+   (not the green Code button):
+   - **First mod?** Get `TrajectoryPreview-<version>-Bundled.zip`.
+   - **Already have UE4SS mods?** Get `TrajectoryPreview-<version>.zip`.
+2. In Steam, right-click Medieval Dynasty → Manage → Browse local files.
+3. Extract the ZIP into that folder. If asked, merge folders and replace files.
+4. Check that this file exists:
+   `Medieval_Dynasty/Binaries/Win64/ue4ss/Mods/TrajectoryPreview/enabled.txt`.
+   If it's inside an extra folder named after the ZIP, move that folder's
+   `Medieval_Dynasty` folder up one level.
+5. Start the game and equip a bow, crossbow or spear with ammo.
 
-That's all. No launch options needed. You get the trajectory line in the world
-and an orange outline that follows the target's exact shape, mane and tail
-included. The game only loads signed pak files, so the mod's two material paks
-are skipped: the line uses an engine material with a texture from the mod
-folder, and the outline is drawn with copies of the target in a flat engine
-material, each shifted two pixels.
+No launch options needed.
 
-With `-fileopenlog` in the game's launch options the material paks load too.
-That adds the animated thread, and the outline is drawn by the original shader.
-It is a diagnostic flag, but UE4.27 also disables pak signature checks and pak
-precaching with it.
-
-`config.lua` has two switches for when something looks wrong:
-`world_renderer=false` draws the line on screen instead of in the world, and
-`pak_materials=false` ignores the paks even when they are loaded.
-
-On Linux and Steam Deck, Proton only loads UE4SS with this in the launch options:
+**Steam Deck / Linux:** add this to the game's launch options:
 `WINEDLLOVERRIDES="dwmapi=n,b" %command%`
 
-If Windows reports a missing `VCRUNTIME140` or `MSVCP140` DLL, install the
-[Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-Steam normally installs game prerequisites, but an older runtime may need updating.
+**Update:** extract the new ZIP over the old one.
 
-The ZIP installs scripts under `Medieval_Dynasty/Binaries/Win64/ue4ss/Mods/TrajectoryPreview`
-and two material paks under `Medieval_Dynasty/Content/Paks`. Do not use GitHub's
-automatic source archive as an installable mod.
+## Use
 
-**Ctrl+Shift+F6** toggles the preview. Preferences are saved beside the scripts.
-The mod changes local presentation only; it does not fire weapons or edit saves.
-`ue4ss/UE4SS.log` has a `[TrajectoryPreview]` line when the mod loads, and one
-line the first time it cannot draw, naming the weapon, ammunition or game
-property it did not recognise. For full diagnostics set `telemetry=true` in
-`Scripts/config.lua` and restart the game.
+- **Ctrl+Shift+F6** turns the preview on and off.
+- It hides in menus and while reloading.
 
-To uninstall, remove `Mods/TrajectoryPreview`, `MDTrajectoryThread_P.pak` and
-`MDTrajectoryOutline_P.pak`. Keep UE4SS if other mods use it. If this was your only UE4SS mod, you can also
-remove the bundled `Binaries/Win64/dwmapi.dll` and `Binaries/Win64/ue4ss` folder.
+Works with:
 
-## Supported equipment
+- **Bows:** Bow, Longbow, Recurve Bow, The Silencing Wind, Legendary Eagle Bow.
+- **Crossbows:** wooden, iron, Legendary Perch Crossbow.
+- **Spears:** wooden, stone, copper, bronze, iron, fishing spear, Legendary
+  Pigeon Spear.
+- **Ammo:** normal and poisoned arrows and bolts, Arrows of Randomness.
 
-- Bow, Longbow, Recurve Bow, The Silencing Wind and the Legendary Eagle Bow.
-- Wooden and iron crossbows and the Legendary Perch Crossbow.
-- Wooden, stone, copper, bronze and iron spears, the fishing spear and the
-  Legendary Pigeon Spear.
-- Normal and poisoned arrows/bolts, and Arrows of Randomness.
+## Not working?
 
-Individual equipment combinations have automated checks, but have not all been
-measured in game. The preview hides during reloads, menus and unsupported states.
+Open `Medieval_Dynasty/Binaries/Win64/ue4ss/UE4SS.log` and search for
+`TrajectoryPreview`.
+
+- **No line at all:** the mod didn't load. Check step 4 above, and the launch
+  option on Steam Deck / Linux.
+- **"cannot start":** your UE4SS is too old. Use the Bundled ZIP.
+- **"Loaded", but nothing shows:** the next `TrajectoryPreview` line names what
+  it didn't recognise. Post that line in the Nexus thread.
+- **Windows says `VCRUNTIME140` or `MSVCP140` is missing:** install the
+  [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+## Uninstall
+
+Delete:
+
+- `Medieval_Dynasty/Binaries/Win64/ue4ss/Mods/TrajectoryPreview`
+- `Medieval_Dynasty/Content/Paks/MDTrajectoryThread_P.pak`
+- `Medieval_Dynasty/Content/Paks/MDTrajectoryOutline_P.pak`
+
+If this was your only UE4SS mod, also delete `Binaries/Win64/dwmapi.dll` and
+the `Binaries/Win64/ue4ss` folder.
+
+## Optional
+
+- **Animated line:** add `-fileopenlog` to the launch options. That's a
+  diagnostic flag, and it also turns off the game's pak signature check.
+- **Settings** are in `Mods/TrajectoryPreview/Scripts/config.lua`:
+  `world_renderer=false` draws the line on screen instead of in the world, and
+  `telemetry=true` writes detailed logs.
 
 ## Development
-
-Python 3.11+ with the pinned test dependency:
 
 ```sh
 python -m pip install -r requirements-dev.txt
@@ -84,22 +82,12 @@ python tooling/test-package.py
 python tooling/package-mod.py --all
 ```
 
-Use `python tooling/test-mod.py --list` or pass test names to run a subset.
-`profiles.lua` defines equipment and engine fields; `state.lua` captures launch
-inputs; `predict.lua` and `batched_prediction.lua` handle flight; `collision.lua`
-finds hits with engine sphere traces; `preview.lua` connects collision and renderers. Tests isolate Lua runtimes and mock engine calls.
-
-Material authoring scripts and shaders are in `tooling/outline-material` for
-Unreal Editor 4.27. The checked-in paks are the tested Windows SM5 material builds.
-CI packages these assets; it does not run Unreal Editor or recook shaders.
-
-CI tests and packages both ZIPs on pushes and pull requests. Pushing a tag
-matching `VERSION` (for example `v0.6.14`) publishes a GitHub release with the
-exact tested archives and SHA-256 checksums. The release notes are that
-version's section of `CHANGELOG.md`, and CI fails if `VERSION` has no section.
-Tag only a release-ready commit.
-
-`vendor/ue4ss` contains the pinned upstream runtime, provenance, checksums and
-licenses. Packaging verifies its checksums before including it. The bundled
-loader has its console disabled and includes no sample mods or debug symbols.
-UE4SS uses the MIT license; bundled component notices accompany the runtime.
+- `python tooling/test-mod.py --list` lists the tests. Pass names to run some.
+- Tests run each Lua file in its own runtime with mocked engine calls.
+- `tooling/outline-material` has the outline shader for Unreal Editor 4.27. CI
+  packages the checked-in paks and doesn't rebuild them.
+- `vendor/ue4ss` holds the pinned UE4SS runtime and its licenses. Packaging
+  checks its checksums.
+- To release: add a section to `CHANGELOG.md`, bump `VERSION`, and push a tag
+  like `v0.6.14`. CI publishes the release with both ZIPs and that changelog
+  section as notes.
